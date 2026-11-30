@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Private Place Creator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #fff; padding: 20px; max-width: 480px; margin: auto; }
+    h2 { margin-top: 0; }
+    label { display: block; margin-top: 14px; font-size: 14px; color: #bbb; }
+    input, select, button { width: 100%; padding: 12px; margin-top: 6px; border-radius: 8px; border: 1px solid #333; background: #1e1e1e; color: #fff; font-size: 16px; box-sizing: border-box; }
+    button { background: #0070f3; border: none; font-weight: bold; margin-top: 20px; cursor: pointer; }
+    button:disabled { background: #444; }
+    .row { display: flex; gap: 10px; }
+    .row > div { flex: 1; }
+    pre { background: #1a1a1a; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; margin-top: 16px; border: 1px solid #333; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>Private Roblox Place Maker</h2>
+  <form id="creatorForm" autocomplete="off">
+    <label>.ROBLOSECURITY Cookie (Wiped immediately)</label>
+    <input type="password" id="cookieInput" required placeholder="Paste cookie here..." autocomplete="off" />
+
+    <label>What do you want to make?</label>
+    <select id="modeSelect">
+      <option value="experience">New Game (Universe + Start Place)</option>
+      <option value="subplace">Extra Place(s) Inside Existing Game</option>
+    </select>
+
+    <div id="universeBox" style="display:none;">
+      <label>Universe ID (Of your existing game)</label>
+      <input type="number" id="universeInput" placeholder="e.g. 1234567890" />
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Template Place ID</label>
+        <input type="number" id="templateInput" value="95206881" />
+      </div>
+      <div>
+        <label>How Many? (1–10)</label>
+        <input type="number" id="countInput" value="1" min="1" max="10" />
+      </div>
+    </div>
+
+    <button type="submit" id="submitBtn">Create Place(s)</button>
+  </form>
+
+  <pre id="output">Ready.</pre>
+
+  <script>
+    const form = document.getElementById("creatorForm");
+    const cookieInput = document.getElementById("cookieInput");
+    const modeSelect = document.getElementById("modeSelect");
+    const universeBox = document.getElementById("universeBox");
+    const output = document.getElementById("output");
+    const submitBtn = document.getElementById("submitBtn");
+
+    modeSelect.addEventListener("change", () => {
+      universeBox.style.display = modeSelect.value === "subplace" ? "block" : "none";
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const selectedMode = modeSelect.value;
+      const uId = document.getElementById("universeInput").value;
+      const tId = Number(document.getElementById("templateInput").value) || 95206881;
+      const countVal = Math.min(Math.max(Number(document.getElementById("countInput").value) || 1, 1), 10);
+
+      let tempCookie = cookieInput.value.trim();
+      cookieInput.value = "";
+      form.reset();
+
+      modeSelect.value = selectedMode;
+      document.getElementById("universeInput").value = uId;
+      document.getElementById("templateInput").value = tId;
+      document.getElementById("countInput").value = countVal;
+
+      if (!tempCookie.startsWith(".ROBLOSECURITY=")) {
+        tempCookie = ".ROBLOSECURITY=" + tempCookie;
+      }
+
+      submitBtn.disabled = true;
+      output.textContent = "Creating " + countVal + " place(s)...";
+
+      const baseHost = "https://apis." + "roblox.com";
+      const targetUrl = selectedMode === "subplace"
+        ? baseHost + "/universes/v1/user/universes/" + uId + "/places"
+        : baseHost + "/universes/v1/universes/create";
+
+      const proxyUrl = "https://corsproxy.io?" + encodeURIComponent(targetUrl);
+      const results = new Array();
+      let csrfToken = "";
+
+      try {
+        for (let i = 0; i < countVal; i++) {
+          let res = await fetch(proxyUrl, {
+            method: "POST",
+            headers: {
+              "Cookie": tempCookie,
+              "x-csrf-token": csrfToken,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ templatePlaceIdToUse: tId })
+          });
+
+          const newToken = res.headers.get("x-csrf-token");
+          if (res.status === 403 && newToken) {
+            csrfToken = newToken;
+            res = await fetch(proxyUrl, {
+              method: "POST",
+              headers: {
+                "Cookie": tempCookie,
+                "x-csrf-token": csrfToken,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({ templatePlaceIdToUse: tId })
+            });
+          }
+
+          const data = await res.json();
+          results.push({ number: i + 1, status: res.status, ...data });
+          if (i < countVal - 1) await new Promise(r => setTimeout(r, 400));
+        }
+
+        tempCookie = null;
+        output.textContent = JSON.stringify({ created: results }, null, 2);
+      } catch (err) {
+        tempCookie = null;
+        output.textContent = "Error: " + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
